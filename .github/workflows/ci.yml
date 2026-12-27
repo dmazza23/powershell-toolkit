@@ -88,6 +88,15 @@ jobs:
           $server = Connect-VIServer -Server 127.0.0.1 -Credential $credential
           $vm = Get-VM | Select-Object -First 1
           $null = New-Snapshot -VM $vm -Name 'ci-snapshot'
+
+          # Show what PowerCLI returns, to help explain a failure further down
+          Get-Module VMware.VimAutomation.Core | Format-Table Name, Version
+          foreach ($item in Get-VM) {
+              $data = $item.ExtensionData
+              '{0} | power={1} | data={2} | snapshot={3} | tools={4} | running={5}' -f $item.Name, $item.PowerState, $data, $data.Snapshot, $data.Guest.ToolsVersionStatus2, $data.Guest.ToolsRunningStatus
+          }
+          Get-Snapshot -VM $vm | Format-List Name, Created, SizeGB, VM
+          "Now: $(Get-Date -Format o)"
           Disconnect-VIServer -Server $server -Confirm:$false
 
           # Zero days makes the new snapshot count as old
