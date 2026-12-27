@@ -33,3 +33,25 @@ jobs:
         run: |
           Import-Module Pester -MaximumVersion 5.99.99
           Invoke-Pester -Path ./tests -CI
+
+      # The tests above use mocks. This runs the read-only server scripts for real,
+      # on Windows PowerShell 5.1, against the temporary GitHub machine.
+      - name: Run server scripts on Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $health = .\WindowsServer\Get-ServerHealth\Get-ServerHealth.ps1
+          $health | Format-List ComputerName, Status, Issues, UptimeDays, MemoryUsedPercent, PendingReboot
+          if ($health.Status -notin 'Healthy', 'Warning', 'Critical') { throw 'Get-ServerHealth failed' }
+          if (-not $health.Disks) { throw 'Get-ServerHealth found no disks' }
+
+          # Make a certificate that expires soon and bind it to a port, then look for it
+          $cert = New-SelfSignedCertificate -DnsName 'ci.example.test' -CertStoreLocation Cert:\LocalMachine\My -NotAfter (Get-Date).AddDays(30)
+          netsh http add sslcert ipport=0.0.0.0:44399 certhash=$($cert.Thumbprint) "appid={$([guid]::NewGuid())}"
+          if ($LASTEXITCODE -ne 0) { throw 'netsh failed' }
+
+          $found = .\WindowsServer\Get-CertificateExpiry\Get-CertificateExpiry.ps1 | Where-Object Thumbprint -eq $cert.Thumbprint
+          $found | Format-List ComputerName, Status, DaysLeft, Name, UsedBy
+          if ($found.Status -ne 'Warning') { throw "Expected Warning, got '$($found.Status)'" }
+          if ($found.UsedBy -ne '0.0.0.0:44399') { throw "Binding not found, got '$($found.UsedBy)'" }

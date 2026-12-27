@@ -7,13 +7,14 @@ PowerShell scripts for common Windows administration work in corporate environme
 | Script | Area | What it does |
 | --- | --- | --- |
 | [Find-StaleADAccount](ActiveDirectory/Find-StaleADAccount/) | Active Directory | Reports inactive users and computers, with an optional disable-and-move step |
+| [Get-CertificateExpiry](WindowsServer/Get-CertificateExpiry/) | Windows Server | Finds expired and soon-to-expire certificates, shows which HTTPS bindings use them, and creates an HTML report |
 | [Get-ServerHealth](WindowsServer/Get-ServerHealth/) | Windows Server | Checks disk, memory, uptime, services, and pending reboots, and creates an HTML report |
 
 ## Conventions
 
 - **Safe by default.** Scripts report first. Changes need an explicit switch and support `-WhatIf` and `-Confirm`.
 - **Documented.** Every script has built-in help: `Get-Help .\ScriptName.ps1 -Full`
-- **Tested.** PSScriptAnalyzer and Pester run on every push.
+- **Tested.** PSScriptAnalyzer and Pester run on every push. The server scripts also run on a real Windows machine under Windows PowerShell 5.1.
 
 ## Layout
 
@@ -25,12 +26,17 @@ powershell-toolkit/
 |       |-- Find-StaleADAccount.ps1
 |       `-- README.md
 |-- WindowsServer/
+|   |-- Get-CertificateExpiry/
+|   |   |-- Get-CertificateExpiry.ps1
+|   |   |-- README.md
+|   |   `-- sample-report.png
 |   `-- Get-ServerHealth/
 |       |-- Get-ServerHealth.ps1
 |       |-- README.md
 |       `-- sample-report.png
 |-- tests/
 |   |-- Find-StaleADAccount.Tests.ps1
+|   |-- Get-CertificateExpiry.Tests.ps1
 |   |-- Get-ServerHealth.Tests.ps1
 |   `-- Stubs/                      Stand-in AD module, so tests need no domain
 |-- PSScriptAnalyzerSettings.psd1
