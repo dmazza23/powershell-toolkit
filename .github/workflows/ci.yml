@@ -22,7 +22,12 @@ jobs:
           Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.99.99 -Force -SkipPublisherCheck -Scope CurrentUser
 
       - name: Lint
-        run: Invoke-ScriptAnalyzer -Path ./ActiveDirectory -Recurse -Settings ./PSScriptAnalyzerSettings.psd1 -EnableExit
+        run: |
+          $findings = 'ActiveDirectory', 'WindowsServer' | ForEach-Object {
+              Invoke-ScriptAnalyzer -Path "./$_" -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+          }
+          $findings | Format-Table RuleName, ScriptName, Line, Message -Wrap
+          if ($findings) { exit 1 }
 
       - name: Test
         run: |

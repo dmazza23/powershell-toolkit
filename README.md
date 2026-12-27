@@ -7,6 +7,7 @@ PowerShell scripts for common Windows administration work in corporate environme
 | Script | Area | What it does |
 | --- | --- | --- |
 | [Find-StaleADAccount](ActiveDirectory/Find-StaleADAccount/) | Active Directory | Reports inactive users and computers, with an optional disable-and-move step |
+| [Get-ServerHealth](WindowsServer/Get-ServerHealth/) | Windows Server | Checks disk, memory, uptime, services, and pending reboots, and creates an HTML report |
 
 ## Conventions
 
@@ -23,8 +24,14 @@ powershell-toolkit/
 |   `-- Find-StaleADAccount/
 |       |-- Find-StaleADAccount.ps1
 |       `-- README.md
+|-- WindowsServer/
+|   `-- Get-ServerHealth/
+|       |-- Get-ServerHealth.ps1
+|       |-- README.md
+|       `-- sample-report.png
 |-- tests/
 |   |-- Find-StaleADAccount.Tests.ps1
+|   |-- Get-ServerHealth.Tests.ps1
 |   `-- Stubs/                      Stand-in AD module, so tests need no domain
 |-- PSScriptAnalyzerSettings.psd1
 `-- README.md
@@ -38,6 +45,7 @@ Install-Module PSScriptAnalyzer -Scope CurrentUser
 
 Invoke-Pester -Path .\tests
 Invoke-ScriptAnalyzer -Path .\ActiveDirectory -Recurse -Settings .\PSScriptAnalyzerSettings.psd1
+Invoke-ScriptAnalyzer -Path .\WindowsServer -Recurse -Settings .\PSScriptAnalyzerSettings.psd1
 ```
 
 ## Disclaimer
