@@ -257,7 +257,11 @@ $rows = foreach ($r in $results) {
     else {
         $days = if ($r.Status -eq 'Expired') { 'Expired' } else { "$($r.DaysLeft) days left" }
         $note = if ($r.Note) { "<br><em>$(ConvertTo-SafeHtml $r.Note)</em>" }
-        $usedBy = if ($r.UsedBy) { ConvertTo-SafeHtml $r.UsedBy } else { '-' }
+        # Show at most three bindings. IIS Express, for example, can reserve about 100.
+        $bindingList = @("$($r.UsedBy)" -split ', ' | Where-Object { $_ })
+        $usedBy = if ($bindingList.Count -eq 0) { '-' }
+                  else { ($bindingList | Select-Object -First 3 | ForEach-Object { ConvertTo-SafeHtml $_ }) -join '<br>' }
+        if ($bindingList.Count -gt 3) { $usedBy += "<br><small>and $($bindingList.Count - 3) more</small>" }
         $details = @"
 <td>$(ConvertTo-SafeHtml $r.Name)$note</td>
 <td class="nowrap">$($r.Expires.ToString('yyyy-MM-dd'))<br><small>$days</small></td>

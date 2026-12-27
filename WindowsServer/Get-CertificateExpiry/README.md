@@ -22,7 +22,7 @@ You can change both limits with parameters.
 
 The report also shows:
 
-- **HTTPS binding:** the address and port using the certificate, so you can tell what an expiry would affect
+- **HTTPS binding:** the address and port using the certificate, so you can tell what an expiry would affect (the report shows the first three)
 - **A newer certificate is installed:** a certificate with the same subject and a later expiry date is on that server, so the old one may just need cleaning up
 
 The script is read-only. It never changes or exports certificates.

@@ -70,6 +70,13 @@ Describe 'Get-CertificateExpiry' {
         (& $scriptPath -ReportPath $report).UsedBy | Should -Be '0.0.0.0:443, web.example.test:443'
     }
 
+    It 'shortens a long list of bindings in the report but not in the output' {
+        Mock Test-Path { $true } -ParameterFilter { "$Path" -like '*\SslBindingInfo' }
+        Mock Get-ChildItem { 1..10 | ForEach-Object { New-FakeBinding -Endpoint "0.0.0.0:$_" -Certificate $certs[0] } } -ParameterFilter { "$Path" -like '*\SslBindingInfo' }
+        ((& $scriptPath -ReportPath $report).UsedBy -split ', ').Count | Should -Be 10
+        Get-Content $report -Raw | Should -Match 'and 7 more'
+    }
+
     It 'notes when a newer certificate is installed, and when the old one is still in use' {
         $certs = @((New-TestCertificate -Days -5), (New-TestCertificate -Days 300))
         $r = & $scriptPath -ReportPath $report

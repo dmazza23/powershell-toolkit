@@ -48,10 +48,10 @@ jobs:
 
           # Make a certificate that expires soon and bind it to a port, then look for it
           $cert = New-SelfSignedCertificate -DnsName 'ci.example.test' -CertStoreLocation Cert:\LocalMachine\My -NotAfter (Get-Date).AddDays(30)
-          netsh http add sslcert ipport=0.0.0.0:44399 certhash=$($cert.Thumbprint) "appid={$([guid]::NewGuid())}"
+          netsh http add sslcert ipport=0.0.0.0:45443 certhash=$($cert.Thumbprint) "appid={$([guid]::NewGuid())}"
           if ($LASTEXITCODE -ne 0) { throw 'netsh failed' }
 
           $found = .\WindowsServer\Get-CertificateExpiry\Get-CertificateExpiry.ps1 | Where-Object Thumbprint -eq $cert.Thumbprint
           $found | Format-List ComputerName, Status, DaysLeft, Name, UsedBy
           if ($found.Status -ne 'Warning') { throw "Expected Warning, got '$($found.Status)'" }
-          if ($found.UsedBy -ne '0.0.0.0:44399') { throw "Binding not found, got '$($found.UsedBy)'" }
+          if ($found.UsedBy -ne '0.0.0.0:45443') { throw "Binding not found, got '$($found.UsedBy)'" }
