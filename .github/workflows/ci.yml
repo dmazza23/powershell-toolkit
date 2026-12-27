@@ -23,7 +23,7 @@ jobs:
 
       - name: Lint
         run: |
-          $findings = 'ActiveDirectory', 'VMware', 'WindowsServer' | ForEach-Object {
+          $findings = 'ActiveDirectory', 'Security', 'VMware', 'WindowsServer' | ForEach-Object {
               Invoke-ScriptAnalyzer -Path "./$_" -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
           }
           $findings | Format-Table RuleName, ScriptName, Line, Message -Wrap
@@ -55,6 +55,31 @@ jobs:
           $found | Format-List ComputerName, Status, DaysLeft, Name, UsedBy
           if ($found.Status -ne 'Warning') { throw "Expected Warning, got '$($found.Status)'" }
           if ($found.UsedBy -ne '0.0.0.0:45443') { throw "Binding not found, got '$($found.UsedBy)'" }
+
+      # Adds risky members to the temporary machine's Administrators group, then checks
+      # that the audit finds them.
+      - name: Run the local admin audit on Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $null = New-LocalUser -Name 'ci-admin' -NoPassword
+          Add-LocalGroupMember -SID 'S-1-5-32-544' -Member 'ci-admin'
+          Add-LocalGroupMember -SID 'S-1-5-32-544' -Member 'NT AUTHORITY\Authenticated Users'
+
+          # Imitate a deleted account by adding a SID that belongs to nobody. Windows may
+          # refuse this, so it is only checked if it worked.
+          $orphan = 'S-1-5-21-1111111111-2222222222-3333333333-1234'
+          $orphanAdded = $false
+          try { ([ADSI]"WinNT://$env:COMPUTERNAME/Administrators,group").Add("WinNT://$orphan"); $orphanAdded = $true }
+          catch { "Could not add an unknown SID: $($_.Exception.Message)" }
+
+          $result = .\Security\Get-LocalAdminAudit\Get-LocalAdminAudit.ps1
+          $result | Format-Table Status, Member, Type, Reason -AutoSize | Out-String -Width 200
+
+          $local = $result | Where-Object Member -eq "$env:COMPUTERNAME\ci-admin"
+          if ($local.Reason -ne 'Extra local account') { throw 'The extra local account was not found' }
+          if (($result | Where-Object SID -eq 'S-1-5-11').Status -ne 'Critical') { throw 'The broad group was not found' }
+          if ($orphanAdded -and ($result | Where-Object SID -eq $orphan).Type -ne 'Unknown') { throw 'The unknown SID was not found' }
 
   # Runs the vSphere script with the real PowerCLI against vcsim, an open-source
   # vCenter simulator. It needs no VMware license or credentials.
