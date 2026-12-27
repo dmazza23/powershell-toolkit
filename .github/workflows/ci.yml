@@ -91,9 +91,8 @@ jobs:
 
           # Show what PowerCLI returns, to help explain a failure further down
           Get-Module VMware.VimAutomation.Core | Format-Table Name, Version
-          foreach ($item in Get-VM) {
-              $data = $item.ExtensionData
-              '{0} | power={1} | data={2} | snapshot={3} | tools={4} | running={5}' -f $item.Name, $item.PowerState, $data, $data.Snapshot, $data.Guest.ToolsVersionStatus2, $data.Guest.ToolsRunningStatus
+          foreach ($view in Get-View -ViewType VirtualMachine -Property Name, Snapshot, Guest.ToolsRunningStatus) {
+              '{0} | id={1} | snapshot={2} | running={3}' -f $view.Name, $view.MoRef, [bool]$view.Snapshot, $view.Guest.ToolsRunningStatus
           }
           Get-Snapshot -VM $vm | Format-List Name, Created, SizeGB, VM
           "Now: $(Get-Date -Format o)"

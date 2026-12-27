@@ -12,8 +12,10 @@ BeforeAll {
             [switch]$HasSnapshot, [switch]$Consolidate
         )
         [PSCustomObject]@{
-            Name = $Name; PowerState = $Power; NumCpu = $Cpu; MemoryGB = $Memory
-            ExtensionData = [PSCustomObject]@{
+            Name = $Name; Id = "VirtualMachine-$Name"; PowerState = $Power; NumCpu = $Cpu; MemoryGB = $Memory
+            # Only used by the Get-View mock. The script must not read it from here.
+            FakeView = [PSCustomObject]@{
+                MoRef    = "VirtualMachine-$Name"
                 Snapshot = if ($HasSnapshot) { 'yes' }
                 Runtime  = [PSCustomObject]@{ ConsolidationNeeded = [bool]$Consolidate }
                 Guest    = [PSCustomObject]@{ ToolsVersionStatus2 = $Tools; ToolsRunningStatus = $Running }
@@ -42,6 +44,7 @@ Describe 'Get-VSphereHygiene' {
         Mock Disconnect-VIServer {}
         Mock Set-PowerCLIConfiguration {}
         Mock Get-VM { New-FakeVM }
+        Mock Get-View { (Get-VM).FakeView }
         Mock Get-Datastore { New-FakeDatastore }
         Mock Get-Snapshot {}
         Mock Get-Stat {}
@@ -146,6 +149,18 @@ Describe 'Get-VSphereHygiene' {
         { & $scriptPath @params } | Should -Throw '*permission denied*'
         Should -Invoke Disconnect-VIServer -Times 1 -Exactly
         Test-Path $report | Should -BeFalse
+    }
+
+    It 'stops instead of reporting a VM as healthy when its details are missing' {
+        Mock Get-View {}
+        { & $scriptPath @params } | Should -Throw "*No details were returned for VM 'app01'*"
+        Test-Path $report | Should -BeFalse
+    }
+
+    It 'handles an environment with no VMs' {
+        Mock Get-VM {}
+        & $scriptPath @params | Should -BeNullOrEmpty
+        Get-Content $report -Raw | Should -Match '0 VMs'
     }
 
     It 'only relaxes certificate checks when asked, and only for the session' {

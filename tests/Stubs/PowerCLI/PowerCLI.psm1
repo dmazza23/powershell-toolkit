@@ -5,6 +5,7 @@ function Connect-VIServer { [CmdletBinding()] param($Server, $Credential, [switc
 function Disconnect-VIServer { [CmdletBinding(SupportsShouldProcess)] param($Server) }
 function Set-PowerCLIConfiguration { [CmdletBinding(SupportsShouldProcess)] param($InvalidCertificateAction, $Scope) }
 function Get-VM { [CmdletBinding()] param($Server) }
+function Get-View { [CmdletBinding()] param($ViewType, $Property, $Server) }
 function Get-Datastore { [CmdletBinding()] param($Server) }
 function Get-Snapshot { [CmdletBinding()] param($VM, $Server) }
 function Get-Stat { [CmdletBinding()] param($Entity, $Stat, $Start, $IntervalMins, $Server) }

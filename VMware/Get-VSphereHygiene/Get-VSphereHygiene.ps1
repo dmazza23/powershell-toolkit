@@ -152,13 +152,46 @@ function New-Finding {
     [PSCustomObject]@{ Category = $Category; Status = $Status; Name = $Name; Detail = $Detail }
 }
 
+function Get-VMDetail {
+    # Combines each VM with the extra details the checks need. Get-View fetches just
+    # these properties for every VM in one request, which stays fast at any size.
+    param([object[]]$VM, $Connection)
+
+    if ($VM.Count -eq 0) { return }
+
+    $views = @{}
+    $properties = 'Snapshot', 'Runtime.ConsolidationNeeded', 'Guest.ToolsVersionStatus2', 'Guest.ToolsRunningStatus'
+    foreach ($view in Get-View -ViewType VirtualMachine -Property $properties -Server $Connection) {
+        $views["$($view.MoRef)"] = $view
+    }
+
+    foreach ($item in $VM) {
+        # Stop if details are missing. Carrying on would report the VM as healthy
+        # when it was never really checked.
+        $view = $views["$($item.Id)"]
+        if (-not $view) { throw "No details were returned for VM '$($item.Name)'. It may have just been deleted, so try again." }
+
+        [PSCustomObject]@{
+            Name                = $item.Name
+            VM                  = $item
+            IsRunning           = "$($item.PowerState)" -eq 'PoweredOn'
+            NumCpu              = $item.NumCpu
+            MemoryGB            = $item.MemoryGB
+            HasSnapshot         = [bool]$view.Snapshot
+            ConsolidationNeeded = [bool]$view.Runtime.ConsolidationNeeded
+            ToolsVersion        = "$($view.Guest.ToolsVersionStatus2)"
+            ToolsRunning        = "$($view.Guest.ToolsRunningStatus)"
+        }
+    }
+}
+
 function Get-SnapshotFinding {
-    param([object[]]$VM, $Connection, [int]$WarningDays, [int]$CriticalDays)
+    param([object[]]$Detail, $Connection, [int]$WarningDays, [int]$CriticalDays)
 
     # Only ask about VMs that have a snapshot, which is much faster than asking about all
-    $withSnapshot = @($VM | Where-Object { $_.ExtensionData.Snapshot })
+    $withSnapshot = @($Detail | Where-Object { $_.HasSnapshot })
     if ($withSnapshot.Count -gt 0) {
-        foreach ($snapshot in Get-Snapshot -VM $withSnapshot -Server $Connection) {
+        foreach ($snapshot in Get-Snapshot -VM $withSnapshot.VM -Server $Connection) {
             $age = [int][math]::Floor(((Get-Date) - $snapshot.Created).TotalDays)
             if ($age -lt $WarningDays) { continue }
 
@@ -169,7 +202,7 @@ function Get-SnapshotFinding {
     }
 
     # This flag means a snapshot was deleted but its disk files were left behind
-    foreach ($item in $VM | Where-Object { $_.ExtensionData.Runtime.ConsolidationNeeded }) {
+    foreach ($item in $Detail | Where-Object { $_.ConsolidationNeeded }) {
         New-Finding -Category 'Snapshots' -Status 'Warning' -Name $item.Name -Detail 'Disk consolidation is needed'
     }
 }
@@ -195,40 +228,38 @@ function Get-DatastoreFinding {
 }
 
 function Get-ToolsFinding {
-    param([object[]]$VM)
+    param([object[]]$Detail)
 
     # The Tools state is only reliable while a VM is running
-    foreach ($item in $VM | Where-Object { "$($_.PowerState)" -eq 'PoweredOn' }) {
-        $guest = $item.ExtensionData.Guest
-
+    foreach ($item in $Detail | Where-Object { $_.IsRunning }) {
         # guestToolsUnmanaged is not listed here on purpose. It is normal for Linux VMs
         # with open-vm-tools, which are updated by the operating system.
-        $status, $detail = switch ("$($guest.ToolsVersionStatus2)") {
+        $status, $problem = switch ($item.ToolsVersion) {
             'guestToolsNotInstalled' { 'Warning', 'VMware Tools is not installed' }
             'guestToolsBlacklisted' { 'Critical', 'The installed version has a known problem and must be upgraded' }
             'guestToolsTooOld' { 'Critical', 'The installed version is too old to be supported' }
             'guestToolsSupportedOld' { 'Warning', 'An upgrade is available' }
             'guestToolsNeedUpgrade' { 'Warning', 'An upgrade is available' }
             default {
-                if ("$($guest.ToolsRunningStatus)" -eq 'guestToolsNotRunning') {
+                if ($item.ToolsRunning -eq 'guestToolsNotRunning') {
                     'Warning', 'VMware Tools is installed but not running'
                 }
             }
         }
-        if ($status) { New-Finding -Category 'VMware Tools' -Status $status -Name $item.Name -Detail $detail }
+        if ($status) { New-Finding -Category 'VMware Tools' -Status $status -Name $item.Name -Detail $problem }
     }
 }
 
 function Get-OversizedFinding {
-    param([object[]]$VM, $Connection, [int]$Percent, [int]$Days, [int]$MinimumCpu, [int]$MinimumMemoryGB)
+    param([object[]]$Detail, $Connection, [int]$Percent, [int]$Days, [int]$MinimumCpu, [int]$MinimumMemoryGB)
 
-    $candidates = @($VM | Where-Object {
-        "$($_.PowerState)" -eq 'PoweredOn' -and ($_.NumCpu -ge $MinimumCpu -or $_.MemoryGB -ge $MinimumMemoryGB)
+    $candidates = @($Detail | Where-Object {
+        $_.IsRunning -and ($_.NumCpu -ge $MinimumCpu -or $_.MemoryGB -ge $MinimumMemoryGB)
     })
 
     foreach ($item in $candidates) {
         # vCenter keeps two-hour averages for a month, so 12 readings make one day
-        $stats = @(Get-Stat -Entity $item -Stat 'cpu.usage.average', 'mem.usage.average' -Start (Get-Date).AddDays(-$Days) -IntervalMins 120 -Server $Connection -ErrorAction SilentlyContinue)
+        $stats = @(Get-Stat -Entity $item.VM -Stat 'cpu.usage.average', 'mem.usage.average' -Start (Get-Date).AddDays(-$Days) -IntervalMins 120 -Server $Connection -ErrorAction SilentlyContinue)
         $cpu = @($stats | Where-Object { $_.MetricId -eq 'cpu.usage.average' -and -not $_.Instance })
         $memory = @($stats | Where-Object { $_.MetricId -eq 'mem.usage.average' -and -not $_.Instance })
 
@@ -242,7 +273,7 @@ function Get-OversizedFinding {
         $cpuPeak = [math]::Round(($cpu | Measure-Object -Property Value -Maximum).Maximum, 1)
         $memoryPeak = [math]::Round(($memory | Measure-Object -Property Value -Maximum).Maximum, 1)
 
-        $details = @(
+        $reasons = @(
             if ($item.NumCpu -ge $MinimumCpu -and $cpuPeak -lt $Percent) {
                 "$($item.NumCpu) vCPUs, busiest reading $cpuPeak%"
             }
@@ -250,7 +281,7 @@ function Get-OversizedFinding {
                 "$([math]::Round($item.MemoryGB)) GB memory, busiest reading $memoryPeak% active"
             }
         )
-        if ($details) { New-Finding -Category 'Oversized VMs' -Status 'Review' -Name $item.Name -Detail ($details -join '; ') }
+        if ($reasons) { New-Finding -Category 'Oversized VMs' -Status 'Review' -Name $item.Name -Detail ($reasons -join '; ') }
     }
 }
 
@@ -282,13 +313,14 @@ try {
         $name = $_.Name
         -not ($ExcludeVM | Where-Object { $name -like $_ })
     })
+    $vmDetails = @(Get-VMDetail -VM $vms -Connection $connection)
     $datastores = @(Get-Datastore -Server $connection)
     Write-Verbose "Found $($vms.Count) VMs and $($datastores.Count) datastores"
 
     $findings = @(
-        Get-SnapshotFinding -VM $vms -Connection $connection -WarningDays $SnapshotWarningDays -CriticalDays $SnapshotCriticalDays
+        Get-SnapshotFinding -Detail $vmDetails -Connection $connection -WarningDays $SnapshotWarningDays -CriticalDays $SnapshotCriticalDays
         Get-DatastoreFinding -Datastore $datastores -WarningPercent $DatastoreWarningPercent -CriticalPercent $DatastoreCriticalPercent
-        Get-ToolsFinding -VM $vms
+        Get-ToolsFinding -Detail $vmDetails
 
         if ($SkipOversized) {
             $oversizedNote = 'Not checked, because -SkipOversized was used.'
@@ -298,7 +330,7 @@ try {
             $oversizedNote = 'Not checked, because this needs the performance history in vCenter Server.'
         }
         else {
-            Get-OversizedFinding -VM $vms -Connection $connection -Percent $OversizedPercent -Days $OversizedDays -MinimumCpu $minimumCpu -MinimumMemoryGB $minimumMemoryGB
+            Get-OversizedFinding -Detail $vmDetails -Connection $connection -Percent $OversizedPercent -Days $OversizedDays -MinimumCpu $minimumCpu -MinimumMemoryGB $minimumMemoryGB
         }
     )
 }
