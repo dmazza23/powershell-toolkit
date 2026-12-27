@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          Install-Module Pester -MinimumVersion 5.5.0 -MaximumVersion 5.99.99 -Force -SkipPublisherCheck -Scope CurrentUser
+
+      - name: Lint
+        run: Invoke-ScriptAnalyzer -Path ./ActiveDirectory -Recurse -Settings ./PSScriptAnalyzerSettings.psd1 -EnableExit
+
+      - name: Test
+        run: |
+          Import-Module Pester -MaximumVersion 5.99.99
+          Invoke-Pester -Path ./tests -CI

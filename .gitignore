@@ -1,0 +1,19 @@
+# Reports contain real account names, so never commit them
+*.csv
+*.html
+*.log
+
+# Credentials
+*.clixml
+*.pfx
+*.key
+.env
+
+# Test output
+testResults.xml
+coverage.xml
+
+# Editor and OS files
+.vscode/
+.DS_Store
+Thumbs.db
