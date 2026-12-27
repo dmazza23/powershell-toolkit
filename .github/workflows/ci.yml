@@ -23,7 +23,7 @@ jobs:
 
       - name: Lint
         run: |
-          $findings = 'ActiveDirectory', 'WindowsServer' | ForEach-Object {
+          $findings = 'ActiveDirectory', 'VMware', 'WindowsServer' | ForEach-Object {
               Invoke-ScriptAnalyzer -Path "./$_" -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
           }
           $findings | Format-Table RuleName, ScriptName, Line, Message -Wrap
@@ -55,3 +55,44 @@ jobs:
           $found | Format-List ComputerName, Status, DaysLeft, Name, UsedBy
           if ($found.Status -ne 'Warning') { throw "Expected Warning, got '$($found.Status)'" }
           if ($found.UsedBy -ne '0.0.0.0:45443') { throw "Binding not found, got '$($found.UsedBy)'" }
+
+  # Runs the vSphere script with the real PowerCLI against vcsim, an open-source
+  # vCenter simulator. It needs no VMware license or credentials.
+  vsphere:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PowerCLI
+        run: Install-Module VMware.VimAutomation.Core -Force -Scope CurrentUser
+
+      - name: Start the vCenter simulator
+        shell: bash
+        run: |
+          curl -sSfL https://github.com/vmware/govmomi/releases/latest/download/vcsim_Linux_x86_64.tar.gz | tar -xz -C /tmp vcsim
+          sudo nohup /tmp/vcsim -l 127.0.0.1:443 > /tmp/vcsim.log 2>&1 &
+          for i in $(seq 30); do curl -sk https://127.0.0.1/about > /dev/null && exit 0; sleep 1; done
+          cat /tmp/vcsim.log; exit 1
+
+      - name: Run the script against the simulator
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The simulator accepts any user name and password
+          $credential = [PSCredential]::new('user', (ConvertTo-SecureString 'simulator' -AsPlainText -Force))
+
+          # Add a snapshot, so there is something to find
+          $null = Set-PowerCLIConfiguration -InvalidCertificateAction Ignore -Scope Session -Confirm:$false
+          $server = Connect-VIServer -Server 127.0.0.1 -Credential $credential
+          $vm = Get-VM | Select-Object -First 1
+          $null = New-Snapshot -VM $vm -Name 'ci-snapshot'
+          Disconnect-VIServer -Server $server -Confirm:$false
+
+          # Zero days makes the new snapshot count as old
+          $findings = ./VMware/Get-VSphereHygiene/Get-VSphereHygiene.ps1 -Server 127.0.0.1 -Credential $credential -SnapshotWarningDays 0 -SkipCertificateCheck -Verbose
+          $findings | Format-Table -AutoSize -Wrap
+          $snapshot = $findings | Where-Object { $_.Category -eq 'Snapshots' -and $_.Name -eq $vm.Name }
+          if ($snapshot.Detail -notlike "*ci-snapshot*") { throw 'The snapshot was not reported' }
+          if (-not (Test-Path ./VSphereHygiene_*.html)) { throw 'No report was written' }
